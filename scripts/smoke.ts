@@ -64,6 +64,18 @@ function buildTidyRepo(root: string): void {
   git(join(root, 'tidy-done'), 'commit', '-q', '--allow-empty', '-m', 'done')
   git(tidy, 'merge', '-q', '--ff-only', 'done')
   git(tidy, 'commit', '-q', '--allow-empty', '-m', 'after done')
+  for (const name of ['squashed', 'open']) {
+    git(tidy, 'worktree', 'add', '-q', `../tidy-${name}`, '-b', name)
+    for (const line of ['one', 'one\ntwo']) {
+      writeFileSync(join(root, `tidy-${name}`, `${name}.txt`), `${line}\n`)
+      git(join(root, `tidy-${name}`), 'add', '.')
+      git(join(root, `tidy-${name}`), 'commit', '-q', '-m', line.slice(-3))
+    }
+  }
+  git(tidy, 'merge', '-q', '--squash', 'squashed') // merged as one commit, then main edits the same file
+  git(tidy, 'commit', '-q', '-m', 'squashed')
+  writeFileSync(join(tidy, 'squashed.txt'), 'three\n')
+  git(tidy, 'commit', '-q', '-a', '-m', 'after squashed')
   git(tidy, 'worktree', 'add', '-q', '../tidy-new', '-b', 'new') // at main's tip: new, not merged
   git(tidy, 'worktree', 'add', '-q', '../tidy-gone', '-b', 'gone')
   rmSync(join(root, 'tidy-gone'), { recursive: true, force: true }) // missing
@@ -148,7 +160,7 @@ try {
     found.map(({ tree }) => tree.path.slice(tidyRoot.length + 1)).join(', ')
 
   const merged = await mergedWorktrees(io, repos)
-  check(names(merged) === 'tidy-done', `finds only the merged worktree, not the new one: ${names(merged)}`)
+  check(names(merged) === 'tidy-done, tidy-squashed', `finds the merged and the squashed worktrees, not the open or new ones: ${names(merged)}`)
   const unreadable = unreadableWorktrees(repos)
   check(names(unreadable) === 'tidy-broken, tidy-broken-dirty', `finds the unreadable worktrees: ${names(unreadable)}`)
 
@@ -159,7 +171,7 @@ try {
   const branches = execFileSync('git', ['-C', join(tidyRoot, 'tidy'), 'branch', '--format=%(refname:short)'], {
     encoding: 'utf8',
   })
-  check(done.removed.length === 1 && !existsSync(join(tidyRoot, 'tidy-done')), 'removes the merged worktree')
+  check(done.removed.length === 2 && !existsSync(join(tidyRoot, 'tidy-done')), 'removes the merged worktrees')
   check(branches.split('\n').includes('done'), 'keeps the merged branch')
 
   const broken = await removeWorktrees(io, unreadable, true)

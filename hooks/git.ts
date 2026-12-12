@@ -208,9 +208,9 @@ export const GIT_ENV = { LC_ALL: 'C', LANGUAGE: '', GIT_TERMINAL_PROMPT: '0' }
  * the index lock, so a background refresh never collides with the person's
  * own git commands or Claude's.
  */
-async function git(io: Io, path: string, args: string[], timeoutMs = 15_000) {
+async function git(io: Io, path: string, args: string[], timeoutMs = 15_000, env: Record<string, string> = {}) {
   const argv = ['git', '--no-optional-locks', '-C', path, ...args]
-  return io.run(argv, { timeoutMs, env: GIT_ENV }).catch(error => ({
+  return io.run(argv, { timeoutMs, env: { ...GIT_ENV, ...env } }).catch(error => ({
     exitCode: 1,
     stdout: '',
     stderr: String(error),
@@ -311,11 +311,35 @@ export async function pruneMissing(io: Io, repos: readonly RepoStatus[]): Promis
   return { pruned, failed: results.filter(result => !result.isOk).map(result => result.repo.name) }
 }
 
+/** Fixed, so a branch's squash is the same object at every refresh rather than another for git to clear up. */
+const SQUASH_ENV = Object.fromEntries(
+  ['AUTHOR', 'COMMITTER'].flatMap(who => [
+    [`GIT_${who}_NAME`, 'multi-repo'],
+    [`GIT_${who}_EMAIL`, 'multi-repo@localhost'],
+    [`GIT_${who}_DATE`, '2000-01-01T00:00:00Z'],
+  ]),
+)
+
 /**
- * Worktrees whose work is done: clean, nothing unpushed, and the branch's
- * tip already in the main branch, locally or on origin. A branch still at
- * the main branch's tip is left alone: it is more likely new than merged.
- * Squash merges leave the tip out of main, so those are not found.
+ * Whether `base` has a commit making exactly the change the whole branch
+ * makes, as a squash merge does. The branch is squashed into a commit no
+ * branch points at, for `git cherry` to look for. One whose conflicts were
+ * settled while merging makes a different change, and is not found.
+ */
+async function isSquashed(io: Io, path: string, branch: string, base: string): Promise<boolean> {
+  const fork = await git(io, path, ['merge-base', base, branch])
+  if (fork.exitCode !== 0) return false
+  const squash = await git(io, path, ['commit-tree', `${branch}^{tree}`, '-p', fork.stdout.trim(), '-m', 'squash'], 15_000, SQUASH_ENV)
+  if (squash.exitCode !== 0) return false
+  const ran = await git(io, path, ['cherry', base, squash.stdout.trim()])
+  return ran.exitCode === 0 && ran.stdout.startsWith('- ')
+}
+
+/**
+ * Worktrees whose work is done: clean, nothing unpushed, and the branch
+ * already in the main branch, locally or on origin, as its own commits or
+ * squashed into one. A branch still at the main branch's tip is left alone:
+ * it is more likely new than merged.
  */
 export async function mergedWorktrees(io: Io, repos: readonly RepoStatus[]): Promise<Linked[]> {
   const candidates = repos.flatMap(repo =>
@@ -336,11 +360,14 @@ export async function mergedWorktrees(io: Io, repos: readonly RepoStatus[]): Pro
     const bases = [`refs/heads/${repo.defaultBranch}`, `refs/remotes/origin/${repo.defaultBranch}`]
     const branchTip = await git(io, repo.path, ['rev-parse', '--verify', '--quiet', `refs/heads/${tree.branch}`])
     if (branchTip.exitCode !== 0) return false
+    // The tips already dealt with: the branch's own, then the first base's, which the second often shares.
+    const seen = new Set([branchTip.stdout.trim()])
     for (const base of bases) {
       const baseTip = await git(io, repo.path, ['rev-parse', '--verify', '--quiet', base])
-      if (baseTip.exitCode !== 0 || baseTip.stdout.trim() === branchTip.stdout.trim()) continue
+      if (baseTip.exitCode !== 0 || seen.has(baseTip.stdout.trim())) continue
+      seen.add(baseTip.stdout.trim())
       const ran = await git(io, repo.path, ['merge-base', '--is-ancestor', `refs/heads/${tree.branch}`, base])
-      if (ran.exitCode === 0) return true
+      if (ran.exitCode === 0 || (await isSquashed(io, repo.path, `refs/heads/${tree.branch}`, base))) return true
     }
     return false
   })
@@ -543,34 +570,38 @@ export function marks(tree: TreeStatus, defaultBranch: string | null): Mark[] {
   return out
 }
 
+/** A tree's state in words, for the pane; nothing for one that is clean and in step. */
+export function stateWords(tree: TreeStatus, isMerged: boolean): Mark[] {
+  if (tree.isPrunable) return [{ text: 'folder missing', color: 'error' }]
+  if (tree.error) return [{ text: 'unreadable', color: 'error' }]
+  const out: Mark[] = []
+  const changed = tree.staged + tree.unstaged
+  if (tree.conflicted) out.push({ text: `${tree.conflicted} conflicted`, color: 'error' })
+  if (changed) out.push({ text: `${changed} changed`, color: 'warning' })
+  if (tree.untracked) out.push({ text: `${tree.untracked} new`, color: 'warning' })
+  if (tree.ahead) out.push({ text: `${tree.ahead} ahead`, color: 'suggestion' })
+  if (tree.behind) out.push({ text: `${tree.behind} behind`, color: 'inactive' })
+  if (isMerged) out.push({ text: 'merged', color: 'success' })
+  return out
+}
+
 /** A line of the repo tree: a folder, a repo or one of its worktrees, after `tree`'s connectors. */
 export type TreeRow = {
   prefix: string
   kind: 'folder' | 'repo' | 'worktree'
   name: string
-  /** The folder's or repo's path under the root, or the worktree's own path: what a fold is keyed by. */
-  path: string
   tree: TreeStatus | null
   defaultBranch: string | null
-  /** For a folded folder, how many repos it hides; otherwise 0. */
-  foldedRepos: number
 }
 
 type TreeNode = { children: Map<string, TreeNode>; repo: RepoStatus | null }
 
-function countRepos(node: TreeNode): number {
-  let count = node.repo ? 1 : 0
-  for (const child of node.children.values()) count += countRepos(child)
-  return count
-}
-
 /**
  * The repos as `tree` draws folders: each folder once, its repos beneath it,
  * and each repo's worktrees beneath the repo. A chain of folders holding only
- * one folder each is drawn on one line (`group/a/b/`). A folder whose path is
- * in `folded` is drawn without what is inside it.
+ * one folder each is drawn on one line (`group/a/b/`).
  */
-export function treeRows(repos: readonly RepoStatus[], folded: ReadonlySet<string> = new Set()): TreeRow[] {
+export function treeRows(repos: readonly RepoStatus[]): TreeRow[] {
   const top: TreeNode = { children: new Map(), repo: null }
   for (const repo of repos) {
     let node = top
@@ -583,7 +614,7 @@ export function treeRows(repos: readonly RepoStatus[], folded: ReadonlySet<strin
   }
 
   const rows: TreeRow[] = []
-  function walk(node: TreeNode, prefix: string, under: string): void {
+  function walk(node: TreeNode, prefix: string): void {
     const entries = [...node.children]
     entries.forEach(([part, child], index) => {
       const isLast = index === entries.length - 1
@@ -592,11 +623,11 @@ export function treeRows(repos: readonly RepoStatus[], folded: ReadonlySet<strin
       const repo = child.repo
       if (repo) {
         const { defaultBranch } = repo
-        rows.push({ prefix: branch, kind: 'repo', name: part, path: repo.name, tree: repo.tree, defaultBranch, foldedRepos: 0 })
+        rows.push({ prefix: branch, kind: 'repo', name: part, tree: repo.tree, defaultBranch })
         repo.worktrees.forEach((tree, at) => {
           const connector = at === repo.worktrees.length - 1 ? '└── ' : '├── '
           const name = worktreeName(tree.path)
-          rows.push({ prefix: below + connector, kind: 'worktree', name, path: tree.path, tree, defaultBranch, foldedRepos: 0 })
+          rows.push({ prefix: below + connector, kind: 'worktree', name, tree, defaultBranch })
         })
         return
       }
@@ -608,14 +639,11 @@ export function treeRows(repos: readonly RepoStatus[], folded: ReadonlySet<strin
         name += `/${only[0]}`
         folder = only[1]
       }
-      const path = under + name
-      const isFolded = folded.has(path)
-      const foldedRepos = isFolded ? countRepos(folder) : 0
-      rows.push({ prefix: branch, kind: 'folder', name: `${name}/`, path, tree: null, defaultBranch: null, foldedRepos })
-      if (!isFolded) walk(folder, below, `${path}/`)
+      rows.push({ prefix: branch, kind: 'folder', name: `${name}/`, tree: null, defaultBranch: null })
+      walk(folder, below)
     })
   }
-  walk(top, '', '')
+  walk(top, '')
   return rows
 }
 

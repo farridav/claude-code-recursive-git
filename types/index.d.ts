@@ -44,8 +44,10 @@ declare module 'claude-code' {
       workspaceRoot: string | null
       /** What the model was last told, per tree path: a fingerprint of its state. */
       reported: Record<string, string> | null
-      /** The folders folded shut in the /repos pane, by path under the root. */
+      /** What is folded shut in the /repos pane: a folder's name, or a repo's path for its worktrees. */
       folded: string[]
+      /** Whether the /repos pane lists the clean repos, or only counts them. */
+      isCleanShown: boolean
       /** The pane's job in flight (`Fetching`), or null; the pane ignores presses until it ends. */
       busy: string | null
       /** Worktree paths whose branch is already in the main branch, found at each refresh. */

@@ -34,6 +34,22 @@ You need [Claude Code](https://code.claude.com) with mods (function hooks) enabl
 5. Update the README if behaviour, settings or commands change.
 6. Open a pull request. CI runs the same checks.
 
+## Pane style
+
+The pane shares its look with the other mods (handoff, ports, pull-requests), so they read as one family. `hooks/ui.tsx` draws the shared pieces, and each repo keeps its own copy with the icons it uses. Change how a piece looks in one, and change it in the others.
+
+1. A header: a heading with the count or the task, a dim line of detail beneath it (beside it in a terminal), and actions on the right, Refresh (`r`) last.
+2. Errors straight under the header, in the error colour, `⚠ ` first.
+3. A tinted block for each group, labelled in dim, small text.
+   Its chevron folds it away, leaving the name and a count.
+4. Rows: a name, with dim detail beneath where there is some. State is in words, in the theme's colours, and reads without them.
+5. Row actions on the right: an icon whose words show as a tooltip in the desktop app, and one short word in a terminal. Always give the button a `label`, which screen readers use.
+6. A button that acts on several things at once, or is the pane's one next step, keeps its words.
+7. Spacing in tokens (`xs`, `sm`, `md`, `lg`), never numbers, except where a terminal needs one.
+8. An empty pane says so in one dim sentence.
+
+Check both: the desktop app and a terminal, each in light and dark.
+
 ## Labels
 
 Release notes are drafted from merged pull requests, grouped by label. Each pull request gets one of these:
