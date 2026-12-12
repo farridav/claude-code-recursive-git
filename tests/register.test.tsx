@@ -54,7 +54,7 @@ function workspace(
 const BAND = {
   plugin: 'multi-repo',
   component: 'AbovePrompt',
-  props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 } as const
 
 const TYPED = { wait: false, origin: { kind: 'composer' } } as const
@@ -100,16 +100,20 @@ describe('register', () => {
       await band.unmount()
 
       const pane = await $.ui.mount({ ...PANE, surface })
-      expect(await pane.find({ type: 'Text', text: /web/ })).toBeDefined()
-      expect(await pane.find({ type: 'Text', text: /api-fix/ })).toBeDefined()
-      expect(await pane.find({ key: 'refresh' })).toBeDefined()
-
-      expect(await pane.find({ type: 'Text', text: /^worker$/ })).toBeDefined()
-      await pane.press({ key: 'fold:services' })
-      expect(await pane.find({ type: 'Text', text: /^worker$/ })).toBeUndefined()
-      expect(await pane.find({ type: 'Text', text: / 1 repo$/ })).toBeDefined()
-      await pane.press({ key: 'fold:services' })
-      expect(await pane.find({ type: 'Text', text: /^worker$/ })).toBeDefined()
+      // api has an untracked file, so it and its worktree lead; the clean ones are only counted until asked for.
+      expect(await pane.find({ type: 'Text', text: /^main · 1 new$/ })).toBeDefined()
+      expect(await pane.find({ type: 'Text', text: /^↳ api-fix$/ })).toBeDefined()
+      expect(await pane.find({ type: 'Text', text: /^2 clean and up to date$/ })).toBeDefined()
+      expect(await pane.find({ type: 'Text', text: /^services\/worker$/ })).toBeUndefined()
+      await pane.press({ key: 'fold:clean' })
+      expect(await pane.find({ type: 'Text', text: /^services\/worker$/ })).toBeDefined()
+      expect(await pane.find({ type: 'Text', text: /^web$/ })).toBeDefined()
+      await pane.press({ key: 'fold:clean' })
+      await pane.press({ key: 'fold:/ws/api' })
+      expect(await pane.find({ type: 'Text', text: /^↳ api-fix$/ })).toBeUndefined()
+      expect(await pane.find({ type: 'Text', text: /^main · 1 new · 1 worktree$/ })).toBeDefined()
+      await pane.press({ key: 'fold:/ws/api' })
+      expect((await pane.find({ key: 'branch:/ws/api' }))?.props.label).toBe(surface === 'desktop' ? 'Switch branch' : 'switch')
       await pane.unmount()
     }
   })
@@ -182,6 +186,8 @@ describe('register', () => {
       answers.splice(0, answers.length, 'Cancel', 'Remove')
       const pane = await $.ui.mount({ ...PANE, surface })
 
+      // Nothing here needs looking at; the press is kept for the session, so only the first surface makes it.
+      if (surface === 'terminal') await pane.press({ key: 'fold:clean' })
       await pane.press({ key: 'remove:/ws/.wt/api-fix' })
       expect(asked.at(-1)?.question).toStartWith('/ws/.wt/api-fix (api). Remove this worktree, keeping its branch?')
       await pane.press({ key: 'remove:/ws/.wt/api-fix' })
@@ -190,7 +196,7 @@ describe('register', () => {
       // The branch opens a dropdown in its place: the current branch, then the free ones.
       await pane.press({ key: 'branch:/ws/api' })
       const picker = await pane.find({ key: 'pick:/ws/api' })
-      expect((picker?.props.options as { value: string }[]).map(one => one.value)).toEqual(['⎇ main', 'old']) // fix is checked out
+      expect((picker?.props.options as { value: string }[]).map(one => one.value)).toEqual(['main', 'old']) // fix is checked out
       await pane.press({ key: 'pick-close:/ws/api' })
       expect(await pane.find({ key: 'pick:/ws/api' })).toBeUndefined()
       expect(ran('switch')).toEqual([])
@@ -213,6 +219,7 @@ describe('register', () => {
     await $.session.start({ cwd: '/ws', surface: 'terminal', isInteractive: true })
 
     const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await pane.press({ key: 'fold:clean' })
     expect(await pane.find({ key: 'pr:/ws/api' })).toBeUndefined() // main is the main branch
     await pane.press({ key: 'pr:/ws/.wt/api-fix' })
     draft = 'also check CI'

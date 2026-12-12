@@ -2,7 +2,17 @@
 
 Git awareness for Claude Code sessions started in a folder that **holds** many git repos, for people who work across them in parallel.
 
-![The /repos pane docked beside a Claude Code session in the terminal](docs/images/terminal.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.png">
+  <img alt="The Repos pane: repos that need a look, under apps and services, and a count of the clean ones, in Claude Code Desktop" src="docs/images/desktop-light.png" width="466">
+</picture>
+
+In a terminal the icons are short words:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/terminal-dark.png">
+  <img alt="The Repos pane: repos that need a look, under apps and services, and a count of the clean ones, in a terminal" src="docs/images/terminal-light.png" width="520">
+</picture>
 
 ## Overview
 
@@ -17,18 +27,22 @@ This mod finds every repo under the folder and gives each one that single-repo e
 | Git commands that just work | Guidance in the system prompt: `git -C <repo>`, one commit and PR per repo, parallel work across repos, one worktree per parallel task in the same repo |
 | The branch in the UI | A band above the prompt that sums up the workspace, then names the repos with changes, unpushed commits or an unreadable worktree (`▸ api main* · ⎇ 12 repos · 2 worktrees · 3 dirty · 1 ahead   web main* ↑2 +1wt`), and the `/repos` pane, open from the start |
 
-In Claude Code Desktop the pane sits beside the conversation, and Claude answers from the snapshot without running git:
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.jpg">
-  <img alt="The /repos pane in Claude Code Desktop, with Claude summarising the workspace" src="docs/images/desktop-light.jpg">
-</picture>
-
 ## Commands
 
 ### `/repos`
 
-Opens the pane, which also opens when the session starts, with every repo drawn as a tree, the way `tree` draws folders. Each repo's linked worktrees hang beneath it, named by their folder less any `<repo>--` prefix. Click a folder in the pane to fold it away (`▸`) or open it again (`▾`). Click the `✕` beside a worktree to remove it, after asking, or a branch (`⎇ main`) to pick another from a dropdown. A branch other than the main branch, not yet merged, has a `PR` button: it drafts the ask in the prompt box (open a pull request for that branch, with a title and description from its commits) for you to edit or send, so Claude writes it with `gh` or `glab`. The same tree, without colour or folding, is printed in the transcript.
+Opens the pane, which also opens when the session starts. Repos that need a look come first, in a block for each top folder: those with changes, commits to push or pull, or a worktree to clear away. The rest are only counted, in one line you can open. Each repo's linked worktrees sit beneath it, named by their folder less any `<repo>--` prefix.
+
+Under each name is its branch, then its state in words: `2 changed · 1 new · 1 ahead`, `merged`, `folder missing`. The buttons on the right, as icons in the desktop app and words in a terminal:
+
+| Button | What it does |
+| --- | --- |
+| Chevron (`hide`, `show`) | Folds away a folder, or a repo's worktrees |
+| **Switch branch** (`switch`) | Picks another branch from a dropdown |
+| **Draft a pull request** (`PR`) | On a branch other than the main one, not yet merged. Drafts the ask in the prompt box (open a pull request for that branch, with a title and description from its commits) for you to edit or send, so Claude writes it with `gh` or `glab` |
+| **Remove this worktree** (`remove`) | Removes a worktree, after asking |
+
+The transcript gets every repo as a tree, the way `tree` draws folders:
 
 ```
 ├── apps/
@@ -55,32 +69,32 @@ Opens the pane, which also opens when the session starts, with every repo drawn 
 | `⎇ main` | The branch, or `⎇ @abc1234` when detached |
 | `✗ missing` `✗ unreadable` | A worktree whose folder has gone, or that git can't read |
 
-Refresh and Fetch all are always there; the other buttons show only when there's something for them to do. The buttons run one job at a time. While one runs the pane says so, and when it ends a toast says what it did.
+Refresh and Fetch all sit in the pane's header. The others show under it only when there's something for them to do. They run one job at a time. While one runs the pane says so, and when it ends a toast says what it did.
 
 | Button | What it does |
 | --- | --- |
 | **Refresh** (`r`) | Reads every repo's status now |
 | **Fetch all** (`f`) | `git fetch --all --prune` in every repo, as `/repos-fetch` does |
 | **Prune missing** (`p`) | Clears git's records of worktrees whose folder has already gone (`✗ missing`), with `git worktree prune`. No files are deleted |
-| **Remove merged** (`m`) | Offers to remove worktrees whose work is done: clean, nothing unpushed, and the branch already in the main branch |
+| **Remove N merged** (`m`) | Offers to remove worktrees whose work is done: clean, nothing unpushed, and the branch already in the main branch |
 | **Remove unreadable** (`u`) | Offers to remove worktrees git can't read (`✗ unreadable`), usually because their repo has moved since they were made |
 
 #### What removing a worktree does, and doesn't
 
-Removing a worktree deletes its folder, so both remove buttons, and a worktree's `✕`, go carefully:
+Removing a worktree deletes its folder, so both remove buttons, and a worktree's own, go carefully:
 
 - Nothing goes without asking. The question lists each worktree's full path and its repo. Cancel, or closing the dialog, removes nothing.
 - Once you answer, every repo is read again, and only worktrees still in the state you were shown are removed.
 - `git worktree remove` does the removing, never with `--force`, so git refuses any worktree with modified or untracked files and leaves it be. Files git ignores, such as build output or a `.env`, go with the folder, and the question says so.
 - Branches and commits stay in the repo. Only the checkout goes, and `git worktree add` brings it back.
-- The worktree the session is working in is never offered and has no `✕`. Nor does a `✗ missing` one: Prune missing clears those.
+- The worktree the session is working in is never offered and has no remove button. Nor does one whose folder is missing: Prune missing clears those.
 - Each removal, and each worktree git kept, is noted in the transcript.
 
-Remove merged counts a branch as merged when its tip is in the main branch, locally or on `origin`. A branch still at the main branch's tip counts as new, and squash merges aren't spotted, so both are left alone. Remove unreadable first runs `git worktree repair`, which only rewrites git's link between the worktree and its repo, so git can check the worktree for changes. Worktrees can live outside the workspace (`~/.cursor/worktrees/…`), and the buttons act on the paths git lists for each repo, wherever they are.
+Remove merged counts a branch as merged when the main branch, locally or on `origin`, holds its commits, or one commit making the same change as the whole branch, as a squash merge leaves. A branch still at the main branch's tip counts as new and is left alone. So is one whose conflicts were settled while squashing, since the change is no longer the same. Remove unreadable first runs `git worktree repair`, which only rewrites git's link between the worktree and its repo, so git can check the worktree for changes. Worktrees can live outside the workspace (`~/.cursor/worktrees/…`), and the buttons act on the paths git lists for each repo, wherever they are.
 
 #### Switching a branch
 
-Clicking a branch opens a dropdown in its place with the repo's local branches, most recently committed first, leaving out any already checked out in one of its trees. Pick the current branch or `✕` to close it. Picking another runs `git switch <branch>`, never with `--force` or `--discard-changes`, so uncommitted changes come along, or git refuses the switch if they'd clash and the toast says why. Only existing local branches are switched to: nothing is created.
+**Switch branch** opens a dropdown in the branch's place with the repo's local branches, most recently committed first, leaving out any already checked out in one of its trees. Pick the current branch or the cross to close it. Picking another runs `git switch <branch>`, never with `--force` or `--discard-changes`, so uncommitted changes come along, or git refuses the switch if they'd clash and the toast says why. Only existing local branches are switched to: nothing is created.
 
 ### `/repos-fetch`
 
@@ -138,6 +152,7 @@ In the desktop app, where `/plugin` does not run: click + next to the prompt box
 ## Requirements
 
 - A Claude Code build where function hooks (mods) are enabled. This API is early access and may change between releases.
+- In the desktop app, Claude Code 2.1.345 or newer: on older builds the pane's icons stop it being drawn. A terminal is fine on older ones.
 - `git` 2.15 or newer, on the `PATH`. Prunable worktrees are flagged by git 2.31 or newer.
 - macOS or Linux. Windows paths are untested.
 
@@ -151,7 +166,7 @@ In the desktop app, where `/plugin` does not run: click + next to the prompt box
 
 **`/repos-fetch` reports failures.** Fetches never prompt for credentials. A repo that needs a password fails until a credential helper or SSH agent can answer for it.
 
-**The status looks stale.** It refreshes after Claude's edits, shell commands and worktree moves, every 60 seconds, and before a prompt once the last scan is 10 seconds old. Press **Refresh** in `/repos` to read it now.
+**The status looks stale.** It refreshes after Claude's edits, shell commands and worktree moves, every 60 seconds, and before a prompt once the last scan is 10 seconds old. Press Refresh (`r`) in `/repos` to read it now.
 
 ## What it hooks
 
@@ -167,7 +182,7 @@ In the desktop app, where `/plugin` does not run: click + next to the prompt box
 | `tool.call` of `Bash`, `Edit`, `Write`, `NotebookEdit`, `EnterWorktree`, `ExitWorktree` | Refreshes 1.5 seconds after the last such call |
 | `command.run` of `repos`, `repos-fetch` | Opens the pane and prints the table; fetches every repo |
 | `ui.render` of `AbovePrompt` | Draws the band: the workspace summary, then the repos with changes, unpushed commits or an unreadable worktree. Repos only behind their upstream are left to `/repos` |
-| `ui.render` of the `multi-repo` `Pane` | Draws the repo and worktree list with Refresh and Fetch all |
+| `ui.render` of the `multi-repo` `Pane` | Draws the repos that need a look, the count of clean ones, and their buttons |
 
 The system prompt and the first message's context answer the same way for a whole conversation, so the prompt cache holds. Changes reach Claude only as context attached to later prompts.
 
@@ -189,12 +204,13 @@ Each runs as `git --no-optional-locks -C <repo> …`, in the C locale, with `GIT
 | `fetch --all --prune --quiet` | Only from `/repos-fetch` or the pane's Fetch all |
 | `worktree prune` | Only from the pane's Prune missing |
 | `rev-parse --verify --quiet`, `merge-base --is-ancestor` | Every refresh and from the pane's Remove merged, for clean worktrees on another branch, to find merged branches |
+| `merge-base`, `commit-tree`, `cherry` | With those, to find squash merges. `commit-tree` writes one small commit object per branch, the same one each time, that no branch points at; git clears it up in its own time |
 | `worktree repair -- <path>` | Only from the pane's Remove unreadable, after you confirm |
-| `worktree remove -- <path>` | Only from the pane's Remove merged and Remove unreadable, or a worktree's `✕`, after you confirm |
-| `for-each-ref --sort=-committerdate refs/heads` | Only when you click a branch in the pane, to offer branches |
+| `worktree remove -- <path>` | Only from the pane's Remove merged and Remove unreadable, or a worktree's own remove button, after you confirm |
+| `for-each-ref --sort=-committerdate refs/heads` | Only when you press Switch branch, to offer branches |
 | `show-ref --verify --quiet refs/heads/<branch>`, then `switch <branch>` | Only after you pick a branch to switch to |
 
-Everything else only reads, and nothing writes without you pressing something. The fetch is the only command that uses the network, and it runs only when you ask for it.
+Everything else only reads, and nothing touches your files, branches or worktrees without you pressing something. The fetch is the only command that uses the network, and it runs only when you ask for it.
 
 ## Developing
 
@@ -216,6 +232,7 @@ claude --plugin-dir /path/to/claude-code-recursive-git
 CI (`.github/workflows/build.yml`) runs `deps`, `check`, `test`, `smoke` and `package` on every push and pull request to `main`. `typecheck` stays local: the API types come from a Claude Code session, and CI has none.
 
 - `hooks/register.tsx` is the hooks module.
+- `hooks/ui.tsx` holds the pieces the pane is drawn with: the header, the tinted blocks and the icon buttons.
 - `hooks/git.ts` holds discovery, git parsing and the text Claude reads, as plain functions.
 - `types/index.d.ts` is the contract for the values kept in `$.state`.
 - Tests are in `tests/`, one file for what each module covers.

@@ -1,6 +1,6 @@
 # The Claude Code release the checks run on. Bump it when a new release
 # changes the mod API, after `make check test` pass locally on that release.
-CLAUDE_CODE_VERSION ?= 2.1.317
+CLAUDE_CODE_VERSION ?= 2.1.345
 PLUGIN := multi-repo
 VERSION ?=
 
@@ -23,7 +23,7 @@ smoke: ## Scan a scratch workspace of real git repos (needs git and Node 22.6+)
 
 typecheck: ## Type-check; needs the types Claude Code writes into .claude-plugin/types/ when it loads the mod
 	@test -d .claude-plugin/types || (echo "Run 'claude --plugin-dir .' once so Claude Code writes .claude-plugin/types/" && exit 1)
-	npx --yes --package typescript@5.6 tsc -p .
+	npx --yes --package typescript@5.9 tsc -p .
 
 version: ## Set the plugin's version: make version VERSION=1.2.3
 	@test -n "$(VERSION)" || (echo "usage: make version VERSION=1.2.3" && exit 1)
