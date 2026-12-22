@@ -64,7 +64,7 @@ jobs:
 
       - name: Update the draft release
         id: draft
-        uses: release-drafter/release-drafter@v7
+        uses: release-drafter/release-drafter@v8
         with:
           config-name: release-drafter.yml
           version: ${{ steps.plugin.outputs.is_ready == 'true' && steps.plugin.outputs.version || '' }}
